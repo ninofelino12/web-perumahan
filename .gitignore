@@ -1,0 +1,5 @@
+.env
+perumahan
+uploads/
+*.log
+tmp/

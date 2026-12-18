@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perumahan - Peta</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+  body { margin:0; font-family: system-ui, sans-serif; }
+  #map { height: 100vh; width: 100%; }
+  .drawer { position: fixed; right: 0; top: 0; bottom: 0; width: 360px; max-width: 90vw; background: #fff; box-shadow: -2px 0 10px rgba(0,0,0,.2); overflow-y: auto; transform: translateX(100%); transition: transform .25s; z-index: 1000; padding: 16px; }
+  .drawer.open { transform: translateX(0); }
+  .unit { border: 1px solid #ddd; border-radius: 8px; padding: 8px; margin: 8px 0; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; }
+  .available { background:#d1fae5; color:#065f46; }
+  .booked { background:#fef3c7; color:#92400e; }
+  .sold { background:#fee2e2; color:#991b1b; }
+</style>
+</head>
+<body>
+<button id="hamburger" onclick="toggleMenu()" style="position:fixed;top:10px;left:10px;z-index:1100;background:#fff;border:1px solid #ddd;border-radius:6px;padding:6px 10px;font-size:18px;cursor:pointer">☰</button>
+<div id="menu" style="position:fixed;top:10px;left:50px;z-index:1100;background:#fff;border:1px solid #ddd;border-radius:6px;padding:8px;display:none;flex-direction:column;gap:4px">
+  <a href="/" style="text-decoration:none;color:#111;padding:4px 8px">Peta</a>
+  <a href="/inventory.html" style="text-decoration:none;color:#111;padding:4px 8px">Inventory</a>
+  <a href="/sales.html" style="text-decoration:none;color:#111;padding:4px 8px">Sales</a>
+  <a href="/admin.html" style="text-decoration:none;color:#111;padding:4px 8px">Admin</a>
+</div>
+<div id="map"></div>
+<div id="drawer" class="drawer">
+  <button onclick="closeDrawer()" style="float:right">✕</button>
+  <h2 id="areaName"></h2>
+  <p id="areaAddr"></p>
+  <p id="areaDesc"></p>
+  <img id="areaCover" style="width:100%;border-radius:8px;display:none">
+  <p>Tersedia: <span id="areaAvail"></span> unit</p>
+  <div id="units"></div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+let map = L.map('map').setView([-6.2, 106.8], 13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OSM' }).addTo(map);
+let layer;
+
+async function loadAreas() {
+  const res = await fetch('/api/leaflet/areas');
+  const data = await res.json();
+  if (layer) map.removeLayer(layer);
+  layer = L.geoJSON(data, {
+    style: { color: '#2563eb', weight: 2, fillOpacity: 0.2 },
+    onEachFeature: (feature, l) => {
+      l.on('click', () => openDrawer(feature.properties));
+    }
+  }).addTo(map);
+  try { map.fitBounds(layer.getBounds()); } catch(e){}
+}
+
+function openDrawer(p) {
+  document.getElementById('areaName').textContent = p.name;
+  document.getElementById('areaAddr').textContent = p.address || '';
+  document.getElementById('areaDesc').textContent = p.description || '';
+  const cover = document.getElementById('areaCover');
+  if (p.cover_image) { cover.src = p.cover_image; cover.style.display='block'; } else { cover.style.display='none'; }
+  document.getElementById('areaAvail').textContent = p.available_units;
+  const unitsDiv = document.getElementById('units');
+  unitsDiv.innerHTML = '';
+  (p.units||[]).forEach(u => {
+    const div = document.createElement('div');
+    div.className = 'unit';
+    const imgs = (u.gallery_imgs||[]).map(i=>`<img src="${i}" style="width:100%;border-radius:4px;margin-top:4px">`).join('');
+    div.innerHTML = `<strong>${u.name}</strong> (${u.code||''})<br>
+      Tipe: ${u.type_name||'-'} | LT ${u.land_area||'-'} / LB ${u.building_area||'-'}<br>
+      KT ${u.bedrooms||0} KM ${u.bathrooms||0}<br>
+      Harga: Rp ${Number(u.price).toLocaleString('id-ID')}<br>
+      <span class="badge ${u.state}">${u.state}</span>
+      ${u.floor_plan_img ? `<img src="${u.floor_plan_img}" style="width:100%;border-radius:4px;margin-top:4px">` : ''}
+      ${imgs}`;
+    unitsDiv.appendChild(div);
+  });
+  document.getElementById('drawer').classList.add('open');
+}
+function closeDrawer() { document.getElementById('drawer').classList.remove('open'); }
+function toggleMenu() { const m=document.getElementById('menu'); m.style.display = m.style.display==='flex'?'none':'flex'; }
+
+loadAreas();
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>

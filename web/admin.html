@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin - Perumahan</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100">
+<button onclick="toggleMenu()" style="position:fixed;top:10px;right:10px;z-index:1100;background:#fff;border:1px solid #ddd;border-radius:6px;padding:6px 10px;font-size:18px;cursor:pointer">☰</button>
+<div id="menu" style="position:fixed;top:10px;right:50px;z-index:1100;background:#fff;border:1px solid #ddd;border-radius:6px;padding:8px;display:none;flex-direction:column;gap:4px">
+  <a href="/" style="text-decoration:none;color:#111;padding:4px 8px">Peta</a>
+  <a href="/inventory.html" style="text-decoration:none;color:#111;padding:4px 8px">Inventory</a>
+  <a href="/sales.html" style="text-decoration:none;color:#111;padding:4px 8px">Sales</a>
+  <a href="/admin.html" style="text-decoration:none;color:#111;padding:4px 8px">Admin</a>
+</div>
+<div class="max-w-5xl mx-auto p-4">
+  <h1 class="text-xl font-bold mb-4">Admin Kantor</h1>
+
+  <div id="loginBox" class="bg-white p-4 rounded shadow max-w-sm">
+    <input id="luser" placeholder="Username" class="border p-2 w-full mb-2">
+    <input id="lpass" type="password" placeholder="Password" class="border p-2 w-full mb-2">
+    <button onclick="login()" class="bg-blue-600 text-white px-4 py-2 rounded w-full">Masuk</button>
+    <p id="lmsg" class="text-red-600 mt-2"></p>
+  </div>
+
+  <div id="appBox" class="hidden">
+    <div class="flex justify-between items-center mb-4">
+      <span id="who" class="font-semibold"></span>
+      <button onclick="logout()" class="text-red-600">Logout</button>
+    </div>
+    <div class="flex gap-2 mb-4 flex-wrap">
+      <button onclick="tab('tx')" class="px-3 py-1 bg-blue-600 text-white rounded">Transaksi</button>
+      <button onclick="tab('pay')" class="px-3 py-1 bg-blue-600 text-white rounded">Pembayaran</button>
+      <button onclick="tab('rep')" class="px-3 py-1 bg-blue-600 text-white rounded">Laporan</button>
+      <button onclick="tab('master')" class="px-3 py-1 bg-blue-600 text-white rounded">Master</button>
+    </div>
+
+    <div id="txTab" class="bg-white p-4 rounded shadow">
+      <h2 class="font-semibold mb-2">Verifikasi DP</h2>
+      <div id="txlist"></div>
+    </div>
+
+    <div id="payTab" class="hidden bg-white p-4 rounded shadow">
+      <h2 class="font-semibold mb-2">Pembayaran Lanjutan</h2>
+      <div class="grid grid-cols-2 gap-2 mb-2">
+        <input id="p_tx" placeholder="Transaction ID" class="border p-2">
+        <input id="p_type" placeholder="Tipe (installment/kpr/pelunasan)" class="border p-2">
+        <input id="p_due" type="date" class="border p-2">
+        <input id="p_dueamt" type="number" placeholder="Nominal due" class="border p-2">
+        <input id="p_paid" type="number" placeholder="Terbayar" class="border p-2">
+        <input id="p_status" placeholder="status (pending/partial/paid)" class="border p-2">
+      </div>
+      <button onclick="addPayment()" class="bg-green-600 text-white px-4 py-2 rounded">Simpan</button>
+      <div id="paylist" class="mt-4"></div>
+    </div>
+
+    <div id="repTab" class="hidden bg-white p-4 rounded shadow">
+      <h2 class="font-semibold mb-2">Laporan</h2>
+      <div class="flex gap-2 mb-2">
+        <button onclick="loadReport('weekly')" class="px-3 py-1 bg-gray-200 rounded">Mingguan</button>
+        <button onclick="loadReport('monthly')" class="px-3 py-1 bg-gray-200 rounded">Bulanan</button>
+      </div>
+      <div id="replist"></div>
+    </div>
+
+    <div id="masterTab" class="hidden bg-white p-4 rounded shadow">
+      <h2 class="font-semibold mb-2">Master Area</h2>
+      <div class="grid grid-cols-3 gap-2 mb-2">
+        <input id="a_name" placeholder="Nama area" class="border p-2">
+        <input id="a_addr" placeholder="Alamat" class="border p-2">
+        <input id="a_lat" placeholder="Lat" class="border p-2">
+        <input id="a_lng" placeholder="Lng" class="border p-2">
+      </div>
+      <button onclick="addArea()" class="bg-green-600 text-white px-4 py-2 rounded mb-4">Tambah Area</button>
+      <div id="arealist"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let token = localStorage.getItem('token');
+let user = JSON.parse(localStorage.getItem('user')||'null');
+
+function authHeaders() { return { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }; }
+
+async function login() {
+  const res = await fetch('/api/auth/login', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({username:document.getElementById('luser').value, password:document.getElementById('lpass').value}) });
+  const data = await res.json();
+  if (!res.ok) { document.getElementById('lmsg').textContent = data.error; return; }
+  token = data.token; user = data.user;
+  localStorage.setItem('token', token); localStorage.setItem('user', JSON.stringify(user));
+  showApp();
+}
+function logout() { localStorage.clear(); location.reload(); }
+function showApp() {
+  document.getElementById('loginBox').classList.add('hidden');
+  document.getElementById('appBox').classList.remove('hidden');
+  document.getElementById('who').textContent = user.name + ' (' + user.role + ')';
+  loadTransactions();
+}
+
+function tab(t) {
+  ['tx','pay','rep','master'].forEach(x => document.getElementById(x+'Tab').classList.add('hidden'));
+  document.getElementById(t+'Tab').classList.remove('hidden');
+  if (t==='pay') loadPayments();
+  if (t==='master') loadAreas();
+}
+
+async function loadTransactions() {
+  const res = await fetch('/api/admin/transactions', { headers: authHeaders() });
+  const data = await res.json();
+  const div = document.getElementById('txlist');
+  div.innerHTML = '';
+  (data.transactions||[]).forEach(t => {
+    const d = document.createElement('div');
+    d.className = 'border-b py-2 text-sm flex justify-between items-center';
+    d.innerHTML = `<div>${t.customer_name} - ${t.sales_name}<br>Status: ${t.status} | DP Rp ${Number(t.dp_amount).toLocaleString('id-ID')}<br>${t.dp_proof_url||''}</div>
+      <div class="flex gap-1">
+        <button onclick="verify('${t.id}','approve')" class="px-2 py-1 bg-green-600 text-white rounded text-xs">Approve</button>
+        <button onclick="verify('${t.id}','in_progress')" class="px-2 py-1 bg-blue-600 text-white rounded text-xs">In Progress</button>
+        <button onclick="verify('${t.id}','completed')" class="px-2 py-1 bg-gray-800 text-white rounded text-xs">Selesai</button>
+        <button onclick="verify('${t.id}','cancel')" class="px-2 py-1 bg-red-600 text-white rounded text-xs">Cancel</button>
+      </div>`;
+    div.appendChild(d);
+  });
+}
+
+async function verify(id, action) {
+  await fetch('/api/admin/transactions/' + id + '/verify', { method:'PATCH', headers: authHeaders(), body: JSON.stringify({action}) });
+  loadTransactions();
+}
+
+async function loadPayments() {
+  const res = await fetch('/api/admin/payments', { headers: authHeaders() });
+  const data = await res.json();
+  const div = document.getElementById('paylist');
+  div.innerHTML = '';
+  (data.payments||[]).forEach(p => {
+    const d = document.createElement('div');
+    d.className = 'border-b py-1 text-sm';
+    d.textContent = `${p.transaction_id} - ${p.payment_type} - ${p.status} due ${p.due_date} Rp ${Number(p.amount_due).toLocaleString('id-ID')}`;
+    div.appendChild(d);
+  });
+}
+
+async function addPayment() {
+  const body = {
+    transaction_id: document.getElementById('p_tx').value,
+    payment_type: document.getElementById('p_type').value,
+    due_date: document.getElementById('p_due').value,
+    amount_due: parseFloat(document.getElementById('p_dueamt').value||0),
+    amount_paid: parseFloat(document.getElementById('p_paid').value||0),
+    status: document.getElementById('p_status').value || 'pending',
+  };
+  await fetch('/api/admin/payments', { method:'POST', headers: authHeaders(), body: JSON.stringify(body) });
+  loadPayments();
+}
+
+async function loadReport(type) {
+  const endpoint = type === 'weekly' ? '/api/admin/reports/weekly' : '/api/admin/reports/monthly';
+  const res = await fetch(endpoint, { headers: authHeaders() });
+  const data = await res.json();
+  const div = document.getElementById('replist');
+  div.innerHTML = '';
+  const rows = type === 'weekly' ? data.rows : data.rows;
+  rows.forEach(r => {
+    const d = document.createElement('div');
+    d.className = 'border-b py-1 text-sm';
+    d.textContent = JSON.stringify(r);
+    div.appendChild(d);
+  });
+}
+
+async function loadAreas() {
+  const res = await fetch('/api/admin/areas', { headers: authHeaders() });
+  const data = await res.json();
+  const div = document.getElementById('arealist');
+  div.innerHTML = '';
+  (data.areas||[]).forEach(a => {
+    const d = document.createElement('div');
+    d.className = 'border-b py-1 text-sm';
+    d.textContent = `${a.name} (${a.id})`;
+    div.appendChild(d);
+  });
+}
+
+async function addArea() {
+  const body = {
+    name: document.getElementById('a_name').value,
+    address: document.getElementById('a_addr').value,
+    center_lat: parseFloat(document.getElementById('a_lat').value),
+    center_lng: parseFloat(document.getElementById('a_lng').value),
+  };
+  await fetch('/api/admin/areas', { method:'POST', headers: authHeaders(), body: JSON.stringify(body) });
+  loadAreas();
+}
+
+function toggleMenu() { const m=document.getElementById('menu'); m.style.display = m.style.display==='flex'?'none':'flex'; }
+if (token && user) showApp();
+</script>
+</body>
+</html>

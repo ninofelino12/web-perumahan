@@ -1,0 +1,9 @@
+{
+  "name": "Perumahan Sales",
+  "short_name": "Perumahan",
+  "start_url": "/sales.html",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2563eb",
+  "icons": []
+}

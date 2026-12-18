@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sales - Perumahan</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100">
+<button onclick="toggleMenu()" style="position:fixed;top:10px;right:10px;z-index:1100;background:#fff;border:1px solid #ddd;border-radius:6px;padding:6px 10px;font-size:18px;cursor:pointer">☰</button>
+<div id="menu" style="position:fixed;top:10px;right:50px;z-index:1100;background:#fff;border:1px solid #ddd;border-radius:6px;padding:8px;display:none;flex-direction:column;gap:4px">
+  <a href="/" style="text-decoration:none;color:#111;padding:4px 8px">Peta</a>
+  <a href="/inventory.html" style="text-decoration:none;color:#111;padding:4px 8px">Inventory</a>
+  <a href="/sales.html" style="text-decoration:none;color:#111;padding:4px 8px">Sales</a>
+  <a href="/admin.html" style="text-decoration:none;color:#111;padding:4px 8px">Admin</a>
+</div>
+<div class="max-w-md mx-auto p-4">
+  <h1 class="text-xl font-bold mb-4">Aplikasi Sales</h1>
+
+  <div id="loginBox" class="bg-white p-4 rounded shadow">
+    <h2 class="font-semibold mb-2">Login</h2>
+    <input id="luser" placeholder="Username" class="border p-2 w-full mb-2">
+    <input id="lpass" type="password" placeholder="Password" class="border p-2 w-full mb-2">
+    <button onclick="login()" class="bg-blue-600 text-white px-4 py-2 rounded w-full">Masuk</button>
+    <button onclick="guestLogin()" class="bg-gray-500 text-white px-4 py-2 rounded w-full mt-2">Masuk sebagai Guest</button>
+    <p id="lmsg" class="text-red-600 mt-2"></p>
+  </div>
+
+  <div id="appBox" class="hidden">
+    <div class="flex justify-between items-center mb-2">
+      <span id="who" class="font-semibold"></span>
+      <span id="netStatus" class="text-xs px-2 py-1 rounded bg-gray-200">offline</span>
+      <button onclick="logout()" class="text-sm text-red-600">Logout</button>
+    </div>
+
+    <div class="bg-white p-4 rounded shadow mb-4">
+      <h2 class="font-semibold mb-2">Buat Transaksi DP</h2>
+      <label class="text-sm">Wilayah/Area</label>
+      <select id="areaSelect" class="border p-2 w-full mb-2" onchange="filterUnits()"></select>
+      <label class="text-sm">Unit</label>
+      <select id="unitSelect" class="border p-2 w-full mb-2"></select>
+      <input id="cname" placeholder="Nama customer" class="border p-2 w-full mb-2">
+      <input id="cphone" placeholder="Telepon" class="border p-2 w-full mb-2">
+      <input id="caddr" placeholder="Alamat" class="border p-2 w-full mb-2">
+      <input id="price" type="number" placeholder="Harga disepakati" class="border p-2 w-full mb-2">
+      <input id="dp" type="number" placeholder="DP amount" class="border p-2 w-full mb-2">
+      <input id="proof" placeholder="URL bukti transfer (opsional)" class="border p-2 w-full mb-2">
+      <button onclick="submitTx()" class="bg-green-600 text-white px-4 py-2 rounded w-full">Simpan (offline ok)</button>
+      <p id="txmsg" class="mt-2"></p>
+
+      <div class="mt-3 border-t pt-2">
+        <label class="text-sm">Ambil Foto</label>
+        <input id="photoInput" type="file" accept="image/*" capture="environment" class="border p-2 w-full mb-2">
+        <input id="photoCaption" placeholder="Keterangan (opsional)" class="border p-2 w-full mb-2">
+        <button onclick="uploadPhoto()" class="bg-purple-600 text-white px-4 py-2 rounded w-full">Upload Foto ke Album</button>
+        <p id="photomsg" class="mt-2 text-sm"></p>
+      </div>
+    </div>
+
+    <div class="bg-white p-4 rounded shadow mb-4">
+      <div class="flex justify-between items-center">
+        <h2 class="font-semibold">Sinkronisasi</h2>
+        <button onclick="syncNow()" class="bg-blue-600 text-white px-3 py-1 rounded text-sm">Sync</button>
+      </div>
+      <p id="syncmsg" class="text-sm mt-1"></p>
+      <p class="text-xs text-gray-500">Antrian offline: <span id="qcount">0</span></p>
+    </div>
+
+    <div class="bg-white p-4 rounded shadow">
+      <h2 class="font-semibold mb-2">Transaksi Saya</h2>
+      <div id="txlist"></div>
+    </div>
+
+    <div class="bg-white p-4 rounded shadow mt-4">
+      <h2 class="font-semibold mb-2">Album Foto Sales</h2>
+      <div id="album" class="grid grid-cols-2 gap-2"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '';
+let token = localStorage.getItem('token');
+let user = JSON.parse(localStorage.getItem('user')||'null');
+let catalog = null;
+
+function updateNetStatus() {
+  const el = document.getElementById('netStatus');
+  if (!el) return;
+  if (navigator.onLine) { el.textContent = 'Online'; el.className = 'text-xs px-2 py-1 rounded bg-green-200 text-green-800'; }
+  else { el.textContent = 'Offline'; el.className = 'text-xs px-2 py-1 rounded bg-red-200 text-red-800'; }
+}
+function showApp() {
+  document.getElementById('loginBox').classList.add('hidden');
+  document.getElementById('appBox').classList.remove('hidden');
+  document.getElementById('who').textContent = user.name + ' (' + user.role + ')';
+  loadCatalog();
+  refreshQueueCount();
+  loadTransactions();
+  loadAlbum();
+  updateNetStatus();
+}
+
+async function guestLogin() {
+  const res = await fetch('/api/auth/guest', { method:'POST' });
+  const data = await res.json();
+  if (!res.ok) { document.getElementById('lmsg').textContent = data.error||'gagal'; return; }
+  token = data.token; user = data.user;
+  localStorage.setItem('token', token); localStorage.setItem('user', JSON.stringify(user));
+  showApp();
+}
+async function login() {
+  const username = document.getElementById('luser').value;
+  const password = document.getElementById('lpass').value;
+  const res = await fetch('/api/auth/login', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({username,password}) });
+  const data = await res.json();
+  if (!res.ok) { document.getElementById('lmsg').textContent = data.error||'gagal'; return; }
+  token = data.token; user = data.user;
+  localStorage.setItem('token', token); localStorage.setItem('user', JSON.stringify(user));
+  showApp();
+}
+
+function logout() { localStorage.clear(); location.reload(); }
+
+function authHeaders() { return { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }; }
+
+async function loadCatalog() {
+  const res = await fetch('/api/sales/catalog', { headers: authHeaders() });
+  const data = await res.json();
+  catalog = data;
+  const asel = document.getElementById('areaSelect');
+  asel.innerHTML = '';
+  const allOpt = document.createElement('option');
+  allOpt.value = ''; allOpt.textContent = 'Semua wilayah';
+  asel.appendChild(allOpt);
+  (data.areas||[]).forEach(a => {
+    const opt = document.createElement('option');
+    opt.value = a.id; opt.textContent = a.name;
+    asel.appendChild(opt);
+  });
+  filterUnits();
+}
+
+// IndexedDB
+let dbPromise = new Promise((resolve, reject) => {
+  const req = indexedDB.open('perumahan', 1);
+  req.onupgradeneeded = (e) => {
+    const db = e.target.result;
+    if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'client_uuid' });
+  };
+  req.onsuccess = (e) => resolve(e.target.result);
+  req.onerror = (e) => reject(e);
+});
+
+async function addToQueue(item) {
+  const db = await dbPromise;
+  const tx = db.transaction('outbox', 'readwrite');
+  tx.objectStore('outbox').put(item);
+  return new Promise(res => { tx.oncomplete = () => res(); });
+}
+async function getQueue() {
+  const db = await dbPromise;
+  const tx = db.transaction('outbox', 'readonly');
+  const req = tx.objectStore('outbox').getAll();
+  return new Promise(res => { req.onsuccess = () => res(req.result); });
+}
+async function removeFromQueue(uuid) {
+  const db = await dbPromise;
+  const tx = db.transaction('outbox', 'readwrite');
+  tx.objectStore('outbox').delete(uuid);
+  return new Promise(res => { tx.oncomplete = () => res(); });
+}
+async function refreshQueueCount() {
+  const q = await getQueue();
+  document.getElementById('qcount').textContent = q.length;
+}
+
+function genUUID() {
+  return crypto.randomUUID();
+}
+
+function filterUnits() {
+  const areaId = document.getElementById('areaSelect').value;
+  const sel = document.getElementById('unitSelect');
+  sel.innerHTML = '';
+  (catalog.areas||[]).forEach(a => {
+    if (areaId && a.id !== areaId) return;
+    (a.units||[]).forEach(u => {
+      const opt = document.createElement('option');
+      opt.value = JSON.stringify({area_id: a.id, unit_id: u.id, price: u.price});
+      opt.textContent = `${a.name} - ${u.name} (${u.state}) Rp ${Number(u.price).toLocaleString('id-ID')}`;
+      sel.appendChild(opt);
+    });
+  });
+}
+
+async function submitTx() {
+  if (user && user.role === 'guest') { document.getElementById('txmsg').textContent = 'Guest tidak dapat membuat transaksi'; return; }
+  const selVal = document.getElementById('unitSelect').value;
+  const info = JSON.parse(selVal);
+  const payload = {
+    client_uuid: genUUID(),
+    area_id: info.area_id,
+    unit_id: info.unit_id,
+    customer_name: document.getElementById('cname').value,
+    customer_phone: document.getElementById('cphone').value,
+    customer_address: document.getElementById('caddr').value,
+    agreed_price: parseFloat(document.getElementById('price').value || info.price),
+    dp_amount: parseFloat(document.getElementById('dp').value || 0),
+    dp_proof_url: document.getElementById('proof').value,
+  };
+  // try online
+  if (navigator.onLine) {
+    try {
+      const res = await fetch('/api/sales/transactions', { method:'POST', headers: authHeaders(), body: JSON.stringify(payload) });
+      const data = await res.json();
+      if (res.ok) {
+        document.getElementById('txmsg').textContent = 'Tersimpan: ' + data.id;
+        loadTransactions();
+        return;
+      }
+      if (res.status === 409) {
+        document.getElementById('txmsg').textContent = 'Konflik: ' + data.error;
+        return;
+      }
+    } catch(e) {}
+  }
+  // offline queue
+  await addToQueue(payload);
+  await refreshQueueCount();
+  document.getElementById('txmsg').textContent = 'Disimpan offline, akan sync saat online';
+}
+
+async function syncNow() {
+  const q = await getQueue();
+  if (q.length === 0) { document.getElementById('syncmsg').textContent = 'Antrian kosong'; return; }
+  const res = await fetch('/api/sales/sync', { method:'POST', headers: authHeaders(), body: JSON.stringify({ items: q }) });
+  const data = await res.json();
+  if (!res.ok) { document.getElementById('syncmsg').textContent = data.error||'gagal'; return; }
+  for (const u of (data.synced||[])) await removeFromQueue(u);
+  for (const u of (data.duplicates||[])) await removeFromQueue(u);
+  await refreshQueueCount();
+  document.getElementById('syncmsg').textContent = `synced ${data.synced.length}, dup ${data.duplicates.length}, conflict ${data.conflicts.length}`;
+  loadTransactions();
+}
+
+async function uploadPhoto() {
+  const input = document.getElementById('photoInput');
+  if (!input.files || !input.files[0]) { document.getElementById('photomsg').textContent = 'Pilih foto dulu'; return; }
+  const fd = new FormData();
+  fd.append('photo', input.files[0]);
+  fd.append('caption', document.getElementById('photoCaption').value);
+  if (!navigator.onLine) { document.getElementById('photomsg').textContent = 'Offline: foto belum diupload'; return; }
+  const res = await fetch('/api/sales/photos', { method:'POST', headers: { 'Authorization': 'Bearer ' + token }, body: fd });
+  const data = await res.json();
+  if (!res.ok) { document.getElementById('photomsg').textContent = data.error||'gagal'; return; }
+  document.getElementById('photomsg').textContent = 'Foto terupload';
+  loadAlbum();
+}
+
+async function loadAlbum() {
+  const res = await fetch('/api/sales/photos', { headers: authHeaders() });
+  const data = await res.json();
+  const div = document.getElementById('album');
+  div.innerHTML = '';
+  (data.photos||[]).forEach(p => {
+    const img = document.createElement('img');
+    img.src = p.url; img.className = 'w-full h-32 object-cover rounded';
+    div.appendChild(img);
+  });
+}
+
+window.addEventListener('online', () => { updateNetStatus(); syncNow(); });
+window.addEventListener('offline', () => { updateNetStatus(); });
+
+async function loadTransactions() {
+  const res = await fetch('/api/sales/transactions', { headers: authHeaders() });
+  const data = await res.json();
+  const div = document.getElementById('txlist');
+  div.innerHTML = '';
+  (data.transactions||[]).forEach(t => {
+    const d = document.createElement('div');
+    d.className = 'border-b py-2 text-sm';
+    d.innerHTML = `${t.customer_name} - ${t.status} - DP Rp ${Number(t.dp_amount).toLocaleString('id-ID')}`;
+    div.appendChild(d);
+  });
+}
+
+function toggleMenu() { const m=document.getElementById('menu'); m.style.display = m.style.display==='flex'?'none':'flex'; }
+if (token && user) showApp();
+</script>
+</body>
+</html>
